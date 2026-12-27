@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>抽選星取表作成ツール</title>
+<style>
+:root{
+  --bg:#f4f6f8; --card:#ffffff; --ink:#1c2733; --sub:#5a6a78; --line:#d7dee5;
+  --accent:#1d6fb8; --accent-ink:#ffffff; --ok:#177245; --warn:#b3261e; --warnbg:#fdf0ef;
+  --chip:#e8f1f9; --star:#b3261e;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#12181e; --card:#1b242e; --ink:#e8eef4; --sub:#9db0c0; --line:#33424f;
+    --accent:#3d94d6; --chip:#22384c; --warnbg:#3a2321; --star:#ff8a80; --ok:#5fce96; --warn:#ff9d94; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo",system-ui,sans-serif;
+  padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));}
+main{max-width:980px;margin:0 auto;padding:16px 14px 48px}
+h1{font-size:1.35rem;margin:6px 0 4px}
+.lead{color:var(--sub);margin:0 0 16px;font-size:.92rem;line-height:1.6}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 14px}
+h2{font-size:1.05rem;margin:0 0 10px;display:flex;align-items:center;gap:10px}
+.step{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;
+  background:var(--accent);color:var(--accent-ink);font-size:.95rem;flex:none}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:18px 14px;text-align:center;color:var(--sub);cursor:pointer}
+.drop:hover,.drop.over{border-color:var(--accent);color:var(--ink)}
+.drop b{color:var(--ink)}
+.drop input{display:none}
+body.dragging .drop{border-color:var(--accent)}
+.fileline{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.fileline:last-child{border-bottom:none}
+.fname{font-weight:600;word-break:break-all}
+.meta{color:var(--sub);font-size:.88rem}
+select,input[type=number]{min-height:40px;font-size:1rem;padding:6px 8px;border:1px solid var(--line);
+  border-radius:8px;background:var(--card);color:var(--ink)}
+input[type=number]{width:5.2em}
+button{min-height:44px;font-size:1rem;padding:10px 20px;border-radius:10px;border:1px solid var(--line);
+  background:var(--card);color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700;width:100%}
+button.primary:disabled{opacity:.45;cursor:not-allowed}
+button.small{min-height:36px;padding:4px 12px;font-size:.9rem}
+label.check{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer;line-height:1.5}
+label.check input{width:22px;height:22px;flex:none;margin-top:2px}
+.note{color:var(--sub);font-size:.88rem;line-height:1.65}
+.warn{color:var(--warn)}
+#msg{white-space:pre-wrap;line-height:1.65;font-size:.94rem}
+#msg:empty{display:none}
+.errbox{background:var(--warnbg);border:1px solid var(--warn);border-radius:10px;padding:12px 14px;margin:0 0 14px;display:none;white-space:pre-wrap;line-height:1.6}
+.result{border-top:1px solid var(--line);padding:12px 0}
+.result:first-of-type{border-top:none}
+.result h3{margin:0 0 4px;font-size:1rem}
+.grid{display:grid;gap:1px;margin-top:8px;font-size:.72rem}
+.grid .gh,.grid .gl{color:var(--sub);display:flex;align-items:center}
+.grid .gl{font-size:.78rem;padding-right:6px;white-space:nowrap;overflow:hidden}
+.grid .gc{border:1px solid var(--line);border-radius:3px;min-height:18px;display:flex;align-items:center;justify-content:center;gap:1px;padding:1px 0}
+.grid .dot{width:5px;height:5px;border-radius:50%;background:var(--line)}
+.grid .dot.on{background:var(--star)}
+.legend{color:var(--sub);font-size:.82rem;margin-top:6px}
+.rowflex{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+a.dl{display:inline-block;margin-top:10px;font-weight:700;color:var(--accent)}
+@media (max-width:560px){ .grid .gl{font-size:.66rem} .grid .dot{width:3px;height:3px} }
+</style>
+</head>
+<body>
+<main>
+<h1>抽選星取表作成ツール</h1>
+<p class="lead">星取表ファイルと、予約情報一覧のデータファイルを入れると、①〜⑦シートの該当する欄にアスタリスク（＊）を塗って、Excel（xlsx）でダウンロードできます。ファイルはこのブラウザの中だけで処理します。</p>
+
+<div class="errbox" id="err"></div>
+
+<section>
+  <h2><span class="step">1</span>星取表ファイル</h2>
+  <div class="drop" id="dropStar" tabindex="0" role="button" aria-label="星取表ファイルを選ぶ">
+    <b>星取表ファイル</b>をここにドロップ、またはタップして選択<br>
+    <span class="meta">（貼付・日程変更用・①〜⑦シートのあるファイル）</span>
+    <input type="file" id="fileStar" accept=".xlsm,.xlsx">
+  </div>
+  <div id="starInfo"></div>
+</section>
+
+<section>
+  <h2><span class="step">2</span>データファイル（予約情報一覧）</h2>
+  <div class="drop" id="dropData" tabindex="0" role="button" aria-label="データファイルを選ぶ">
+    <b>データファイル</b>をここにドロップ、またはタップして選択（複数可）<br>
+    <span class="meta">14か月前・12か月前・3か月前・6か月前・2か月前の分。画面のどこにドロップしても大丈夫です</span>
+    <input type="file" id="fileData" accept=".xlsx,.xlsm" multiple>
+  </div>
+  <div id="dataList"></div>
+  <p class="note">12か月前のデータは②12か月と⑥12か月別館の両方に、2か月前のデータは⑤2か月と⑦2か月別館の両方に塗ります（今までのボタン B・C、F・G と同じです）。割り当てが違う場合は、各ファイルの選択欄で直してください。</p>
+</section>
+
+<section>
+  <h2><span class="step">3</span>抽選月と作成</h2>
+  <div class="rowflex">
+    <label>抽選分
+      <input type="number" id="lotYear" min="2020" max="2100"> 年
+      <input type="number" id="lotMonth" min="1" max="12"> 月
+    </label>
+    <span class="meta">データの対象月から自動で入れています。Excelの日程変更用シートには、その1か月前が入ります（今までの形です）。1月抽選を12月28日に実施する場合は「翌年1月」と入れてください</span>
+  </div>
+  <div id="targets" class="note" style="margin-top:8px"></div>
+  <label class="check"><input type="checkbox" id="clearPaste" checked>
+    <span>貼付シートの中身を空にする（前回の予約データが残らないように）</span></label>
+  <p class="note">塗り直すシートは、前に塗ってあったアスタリスクを先に消してから塗ります。消す範囲はシートごとに決まっています（①② C8:AU17・C22:AX31／③⑤ C8:AU9・C14:AX15／④ C8:AU13・C18:AX23／⑥ C8:AU23・C28:AX43／⑦ C8:AU21・C26:AX39）。範囲の外にあるアスタリスクと、データの入っていないシートはそのまま残ります。</p>
+  <button class="primary" id="make" disabled>アスタリスクを塗って Excel を作成</button>
+  <div id="msg" style="margin-top:12px"></div>
+  <div id="dl"></div>
+</section>
+
+<section id="previewSec" hidden>
+  <h2>塗った内容の確認</h2>
+  <div id="preview"></div>
+  <p class="legend">各マスの点は左から午前・午後・夜間です。赤い点がアスタリスクを塗った区分です。</p>
+</section>
+</main>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function colL(n){let s="";while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=(n-m-1)/26;}return s;}
+function colI(s){let n=0;for(const ch of s)n=n*26+(ch.charCodeAt(0)-64);return n;}
+
+/* ================= ZIP 読み書き ================= */
+const CRC_TABLE=(()=>{const t=new Uint32Array(256);
+  for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+function crc32(buf){let c=0xFFFFFFFF;for(let i=0;i<buf.length;i++)c=CRC_TABLE[(c^buf[i])&0xFF]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
+async function inflateRaw(data){
+  const ds=new DecompressionStream("deflate-raw");
+  return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(ds)).arrayBuffer());
+}
+async function deflateRaw(data){
+  if(typeof CompressionStream==="undefined")return null;
+  try{
+    const cs=new CompressionStream("deflate-raw");
+    return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(cs)).arrayBuffer());
+  }catch(e){return null;}
+}
+async function readZip(buf){
+  const u8=new Uint8Array(buf), dv=new DataView(buf);
+  let eocd=-1;
+  for(let i=u8.length-22;i>=Math.max(0,u8.length-66000);i--){
+    if(dv.getUint32(i,true)===0x06054b50){eocd=i;break;}
+  }
+  if(eocd<0)throw new Error("Excelファイルとして読み取れませんでした。");
+  const count=dv.getUint16(eocd+10,true);
+  let off=dv.getUint32(eocd+16,true);
+  const entries=new Map(); const order=[];
+  const dec=new TextDecoder("utf-8");
+  for(let i=0;i<count;i++){
+    if(dv.getUint32(off,true)!==0x02014b50)break;
+    const method=dv.getUint16(off+10,true);
+    const compSize=dv.getUint32(off+20,true);
+    const nameLen=dv.getUint16(off+28,true);
+    const extraLen=dv.getUint16(off+30,true);
+    const commentLen=dv.getUint16(off+32,true);
+    const localOff=dv.getUint32(off+42,true);
+    const name=dec.decode(u8.subarray(off+46,off+46+nameLen));
+    const lNameLen=dv.getUint16(localOff+26,true);
+    const lExtraLen=dv.getUint16(localOff+28,true);
+    const dataStart=localOff+30+lNameLen+lExtraLen;
+    const comp=u8.subarray(dataStart,dataStart+compSize);
+    let data;
+    if(method===0)data=new Uint8Array(comp);
+    else if(method===8)data=await inflateRaw(comp);
+    else throw new Error("対応していない圧縮形式のExcelです。");
+    entries.set(name,data); order.push(name);
+    off+=46+nameLen+extraLen+commentLen;
+  }
+  return {entries,order};
+}
+async function writeZip(order,entries){
+  const enc=new TextEncoder(); const chunks=[]; const central=[]; let offset=0;
+  const now=new Date();
+  const dosTime=((now.getHours()&31)<<11)|((now.getMinutes()&63)<<5)|((now.getSeconds()>>1)&31);
+  const dosDate=(((now.getFullYear()-1980)&127)<<9)|(((now.getMonth()+1)&15)<<5)|(now.getDate()&31);
+  for(const name of order){
+    const data=entries.get(name); if(!data)continue;
+    const nameBytes=enc.encode(name); const crc=crc32(data);
+    let comp=await deflateRaw(data), method=8;
+    if(!comp||comp.length>=data.length){comp=data;method=0;}
+    const lh=new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint16(6,0x0800,true);
+    lh.setUint16(8,method,true);lh.setUint16(10,dosTime,true);lh.setUint16(12,dosDate,true);
+    lh.setUint32(14,crc,true);lh.setUint32(18,comp.length,true);lh.setUint32(22,data.length,true);
+    lh.setUint16(26,nameBytes.length,true);
+    chunks.push(new Uint8Array(lh.buffer),nameBytes,comp);
+    const ch=new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);
+    ch.setUint16(8,0x0800,true);ch.setUint16(10,method,true);
+    ch.setUint16(12,dosTime,true);ch.setUint16(14,dosDate,true);
+    ch.setUint32(16,crc,true);ch.setUint32(20,comp.length,true);ch.setUint32(24,data.length,true);
+    ch.setUint16(28,nameBytes.length,true);ch.setUint32(42,offset,true);
+    central.push(new Uint8Array(ch.buffer),nameBytes);
+    offset+=30+nameBytes.length+comp.length;
+  }
+  let centralSize=0;for(const c of central)centralSize+=c.length;
+  const eo=new DataView(new ArrayBuffer(22));
+  eo.setUint32(0,0x06054b50,true);
+  const n=order.filter(x=>entries.get(x)).length;
+  eo.setUint16(8,n,true);eo.setUint16(10,n,true);
+  eo.setUint32(12,centralSize,true);eo.setUint32(16,offset,true);
+  return new Blob([...chunks,...central,new Uint8Array(eo.buffer)],
+    {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+}
+
+/* ================= XML / Excel ヘルパー ================= */
+const NS_MAIN="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+function parseXML(bytes){
+  const doc=new DOMParser().parseFromString(new TextDecoder("utf-8").decode(bytes),"application/xml");
+  if(doc.getElementsByTagName("parsererror").length)throw new Error("Excel内のXMLを読み取れませんでした。");
+  return doc;
+}
+function serializeXML(doc){
+  let s=new XMLSerializer().serializeToString(doc);
+  s=s.replace(/^\s*<\?xml[^>]*\?>\s*/,"");
+  return new TextEncoder().encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'+s);
+}
+const kids=(el,name)=>[...el.children].filter(c=>c.localName===name);
+const kid=(el,name)=>kids(el,name)[0]||null;
+const desc=(el,name)=>[...el.getElementsByTagName("*")].filter(c=>c.localName===name);
+
+async function openBook(file){
+  const buf=await file.arrayBuffer();
+  const {entries,order}=await readZip(buf);
+  if(!entries.has("xl/workbook.xml"))throw new Error("Excelファイルとして読み取れませんでした。");
+  const wbDoc=parseXML(entries.get("xl/workbook.xml"));
+  const rels=new Map();
+  if(entries.has("xl/_rels/workbook.xml.rels")){
+    const rd=parseXML(entries.get("xl/_rels/workbook.xml.rels"));
+    for(const r of desc(rd,"Relationship"))rels.set(r.getAttribute("Id"),r.getAttribute("Target"));
+  }
+  const sheets=[];
+  for(const sh of desc(wbDoc,"sheet")){
+    const rid=sh.getAttribute("r:id")||sh.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","id");
+    let target=rels.get(rid)||"";
+    if(target.startsWith("/"))target=target.slice(1);
+    else if(!target.startsWith("xl/"))target="xl/"+target;
+    target=target.replace("xl/worksheets/../","xl/");
+    sheets.push({name:sh.getAttribute("name"),path:target});
+  }
+  let shared=[];
+  if(entries.has("xl/sharedStrings.xml")){
+    const sd=parseXML(entries.get("xl/sharedStrings.xml"));
+    /* ふりがな(rPh)の中のtは除く */
+    shared=desc(sd,"si").map(si=>[...kids(si,"t"),...kids(si,"r").flatMap(r=>kids(r,"t"))]
+      .map(t=>t.textContent).join(""));
+  }
+  return {file,entries,order,wbDoc,sheets,shared,sheetDocs:new Map()};
+}
+function sheetDoc(book,sheet){
+  if(!book.sheetDocs.has(sheet.path))book.sheetDocs.set(sheet.path,parseXML(book.entries.get(sheet.path)));
+  return book.sheetDocs.get(sheet.path);
+}
+function cellMap(doc){
+  const map=new Map();
+  for(const c of desc(doc,"c")){const r=c.getAttribute("r");if(r)map.set(r,c);}
+  return map;
+}
+function cellValue(book,c){
+  if(!c)return null;
+  const t=c.getAttribute("t");
+  if(t==="inlineStr"){const is=kid(c,"is");return is?[...kids(is,"t"),...kids(is,"r").flatMap(r=>kids(r,"t"))].map(x=>x.textContent).join(""):null;}
+  const v=kid(c,"v"); if(!v)return null;
+  if(t==="s")return book.shared[+v.textContent]??null;
+  if(t==="str"||t==="e")return v.textContent;
+  const n=Number(v.textContent); return isNaN(n)?v.textContent:n;
+}
+function getVal(book,sheet,ref){
+  const doc=sheetDoc(book,sheet);
+  return cellValue(book,cellMap(doc).get(ref));
+}
+
+/* ================= 星取表の定義 ================= */
+const KINDS=[
+  {id:"14", label:"①14か月（ボタンA）", months:14, sheets:["①"]},
+  {id:"12", label:"②12か月＋⑥12か月別館（ボタンB・C）", months:12, sheets:["②","⑥"]},
+  {id:"3",  label:"③3か月（ボタンD）", months:3, sheets:["③"]},
+  {id:"6",  label:"④6か月（ボタンE）", months:6, sheets:["④"]},
+  {id:"2",  label:"⑤2か月＋⑦2か月別館（ボタンF・G）", months:2, sheets:["⑤","⑦"]},
+  {id:"none", label:"使わない", months:null, sheets:[]},
+];
+function sheetKey(name){
+  if(/14か月/.test(name))return "①";
+  if(/12か月/.test(name)&&/別館/.test(name))return "⑥";
+  if(/12か月/.test(name))return "②";
+  if(/3か月/.test(name))return "③";
+  if(/6か月/.test(name))return "④";
+  if(/2か月/.test(name)&&/別館/.test(name))return "⑦";
+  if(/2か月/.test(name))return "⑤";
+  return null;
+}
+const CODE_LABELS={
+  "13":["大ホール","大ホール舞台のみ"], "14":["大ホール","大ホール舞台のみ"],
+  "15":["大ホール舞台のみ","大ホール"],
+  "16":["小ホール","小ホール舞台のみ"], "17":["小ホール舞台のみ","小ホール"],
+  "18":["イベントホール"], "26":["リハーサル室"], "28":["保育室"],
+  "29":["マルチスペース１"], "30":["マルチスペース２"], "31":["施設前広場"],
+  "32":["メセナホール"], "33":["リハーサル室２"], "34":["多目的室"],
+  "35":["第１会議室"],"36":["第２会議室"],"37":["第３会議室"],"38":["第４会議室"],
+  "39":["第５会議室"],"40":["第６会議室"],"41":["第７会議室"],"42":["第８会議室"],
+  "43":["第９会議室"],"44":["大会議室"],"45":["特別会議室"],
+  "46":["第１和室"],"47":["第２和室"],
+};
+const normLabel=s=>String(s||"").replace(/[０-９]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)).replace(/[\s　]/g,"");
+const DIVS=[[9*60,12*60],[13*60,17*60],[18*60,22*60]];
+
+let star=null;
+let dataFiles=[];
+
+function showErr(msg){const e=$("err");e.textContent=msg;e.style.display=msg?"block":"none";}
+function refreshMake(){$("make").disabled=!(star&&dataFiles.some(d=>d.kindId!=="none"));}
+
+async function classify(file){
+  const book=await openBook(file);
+  const names=book.sheets.map(s=>s.name);
+  const isStar=names.some(n=>sheetKey(n))||(names.includes("貼付")&&names.includes("日程変更用"));
+  if(isStar)return {type:"star",book};
+  for(const sheet of book.sheets){
+    const doc=sheetDoc(book,sheet); const map=cellMap(doc);
+    for(let r=1;r<=12;r++){
+      const headers={};
+      for(let c=1;c<=20;c++){
+        const v=cellValue(book,map.get(colL(c)+r));
+        if(typeof v==="string")headers[v.trim()]=c;
+      }
+      if(headers["室場コード"]&&headers["利用日付"]){
+        return {type:"data",book,sheet,headerRow:r,headers};
+      }
+    }
+  }
+  throw new Error("星取表ファイルでも予約情報一覧でもありませんでした。");
+}
+
+function parseDateVal(v){
+  if(v==null||v==="")return null;
+  if(typeof v==="number"){
+    if(v>19000101&&v<22001231){const s=String(Math.floor(v));
+      return {y:+s.slice(0,4),m:+s.slice(4,6),d:+s.slice(6,8)};}
+    if(v>20000&&v<80000){const t=new Date(Date.UTC(1899,11,30)+Math.floor(v)*86400000);
+      return {y:t.getUTCFullYear(),m:t.getUTCMonth()+1,d:t.getUTCDate()};}
+    return null;
+  }
+  const s=String(v).trim();
+  let m=/^(\d{4})[\/\-年](\d{1,2})[\/\-月](\d{1,2})/.exec(s);
+  if(m)return {y:+m[1],m:+m[2],d:+m[3]};
+  m=/^(\d{4})(\d{2})(\d{2})$/.exec(s);
+  if(m)return {y:+m[1],m:+m[2],d:+m[3]};
+  return null;
+}
+function parseTimeVal(v){
+  if(v==null||v==="")return null;
+  if(typeof v==="number"){
+    if(v>0&&v<1)return Math.round(v*1440);
+    const s=String(Math.floor(v)).padStart(6,"0");
+    return (+s.slice(0,2))*60+(+s.slice(2,4));
+  }
+  const s=String(v).trim();
+  let m=/^(\d{1,2}):(\d{2})/.exec(s); if(m)return (+m[1])*60+(+m[2]);
+  m=/^(\d{2})(\d{2})(\d{2})$/.exec(s); if(m)return (+m[1])*60+(+m[2]);
+  m=/^(\d{3,4})$/.exec(s); if(m){const p=s.padStart(4,"0");return (+p.slice(0,2))*60+(+p.slice(2,4));}
+  return null;
+}
+
+function readDataRows(c){
+  const {book,sheet,headerRow,headers}=c;
+  const map=cellMap(sheetDoc(book,sheet));
+  const col=name=>headers[name];
+  const rows=[]; let period=null;
+  for(let r=1;r<headerRow;r++)for(let cc=1;cc<=6;cc++){
+    const v=cellValue(book,map.get(colL(cc)+r));
+    if(typeof v==="string"){const m=/(\d{4})年(\d{1,2})月/.exec(v);if(m&&!period)period={y:+m[1],m:+m[2]};}
+  }
+  let maxRow=headerRow;
+  for(const ref of map.keys()){const m=/^[A-Z]+(\d+)$/.exec(ref);if(m)maxRow=Math.max(maxRow,+m[1]);}
+  for(let r=headerRow+1;r<=maxRow;r++){
+    const codeV=cellValue(book,map.get(colL(col("室場コード"))+r));
+    const dateV=cellValue(book,map.get(colL(col("利用日付"))+r));
+    if(codeV==null&&dateV==null)continue;
+    const date=parseDateVal(dateV);
+    rows.push({
+      code:String(codeV==null?"":codeV).trim(),
+      faceCode:headers["面コード"]?String(cellValue(book,map.get(colL(col("面コード"))+r))??"").trim():"",
+      faceName:headers["面名称"]?String(cellValue(book,map.get(colL(col("面名称"))+r))??"").trim():"",
+      date,
+      start:parseTimeVal(cellValue(book,map.get(colL(col("利用開始時刻"))+r))),
+      end:parseTimeVal(cellValue(book,map.get(colL(col("利用終了時刻"))+r))),
+    });
+    if(date&&!period)period={y:date.y,m:date.m};
+  }
+  return {rows,period};
+}
+
+function guessKind(fileName,rows){
+  const base=fileName.replace(/\.(xlsx|xlsm)$/i,"");
+  const num=/(\d{1,2})\s*$/.exec(base.trim());
+  if(num&&["14","12","3","6","2"].includes(num[1]))return num[1];
+  const codes=new Set(rows.map(r=>r.code));
+  const has=(...cs)=>cs.some(c=>codes.has(c));
+  const bekkan=has("34","35","36","37","38","39","40","41","42","43","44","45","46","47");
+  if(bekkan&&has("29","30")&&!has("13","14","15","16","17","18","26","27","28","31","32","33"))return "2";
+  if(has("13","14","15","16","17")&&!has("18","26","27","28","29","30","31","32"))return "3";
+  if(has("26","27","28")&&!has("13","14","15","16","17","18","29","30","32"))return "6";
+  if(has("13","16","18"))return "12";
+  if(has("13"))return "14";
+  return "none";
+}
+
+/* 対象月 ＝ 抽選分 ＋ 月数（例：2027年1月抽選分 → ①14か月は2028年3月） */
+function addMonths(y,m,n){const t=(y*12+(m-1))+n;return {y:Math.floor(t/12),m:t%12+1};}
+const SHEET_MONTHS=[["①14か月",14],["②12か月",12],["③3か月",3],["④6か月",6],
+  ["⑤2か月",2],["⑥12か月別館",12],["⑦2か月別館",2]];
+function renderTargets(){
+  const el=$("targets"); if(!el)return;
+  const y=+$("lotYear").value,m=+$("lotMonth").value;
+  if(!y||!m||m<1||m>12){el.innerHTML="";return;}
+  const parts=SHEET_MONTHS.map(([name,n])=>{
+    const t=addMonths(y,m,n);return `${name}＝${t.y}年${t.m}月`;});
+  const sched=addMonths(y,m,-1);
+  let html=`<b>${y}年${m}月抽選分</b>の各シート対象月：<br>${parts.join("　")}`+
+    `<br>日程変更用シートへの入力：${sched.y}年${sched.m}月（抽選分の1か月前）`;
+  const bad=[];
+  for(const d of dataFiles){
+    const kind=KINDS.find(k=>k.id===d.kindId);
+    if(!kind||kind.months==null||!d.period)continue;
+    const t=addMonths(y,m,kind.months);
+    if(t.y!==d.period.y||t.m!==d.period.m)
+      bad.push(`${d.file.name}（${d.period.y}年${d.period.m}月分）は${y}年${m}月抽選分の${kind.months}か月先（${t.y}年${t.m}月）と合いません`);
+  }
+  if(bad.length)html+=`<br><span class="warn">⚠ ${bad.map(esc).join("<br>⚠ ")}</span>`;
+  el.innerHTML=html;
+}
+function suggestLotteryMonth(){
+  const votes={};
+  for(const d of dataFiles){
+    const kind=KINDS.find(k=>k.id===d.kindId);
+    if(!kind||kind.months==null||!d.period)continue;
+    const t=addMonths(d.period.y,d.period.m,-kind.months);
+    const key=t.y+"-"+t.m; votes[key]=(votes[key]||0)+1;
+  }
+  const best=Object.entries(votes).sort((a,b)=>b[1]-a[1])[0];
+  if(best){const [y,m]=best[0].split("-");$("lotYear").value=y;$("lotMonth").value=m;}
+  renderTargets();
+}
+
+function renderStar(){
+  const el=$("starInfo");
+  if(!star){el.innerHTML="";return;}
+  const found=Object.keys(star.sheetsByKey).sort().join(" ");
+  el.innerHTML=`<div class="fileline"><span class="fname">${esc(star.book.file.name)}</span>
+    <span class="meta">星取表シート：${esc(found)||"見つかりません"}</span>
+    <button class="small" id="starRemove">取り消す</button></div>`;
+  $("starRemove").onclick=()=>{star=null;renderStar();refreshMake();};
+}
+function renderData(){
+  const el=$("dataList");
+  el.innerHTML=dataFiles.map((d,i)=>{
+    const opts=KINDS.map(k=>`<option value="${k.id}"${k.id===d.kindId?" selected":""}>${esc(k.label)}</option>`).join("");
+    const period=d.period?`${d.period.y}年${d.period.m}月分`:"対象月不明";
+    return `<div class="fileline"><span class="fname">${esc(d.file.name)}</span>
+      <span class="meta">${period}・${d.rows.length}件</span>
+      <select data-i="${i}" aria-label="塗るシート">${opts}</select>
+      <button class="small" data-del="${i}">取り消す</button></div>`;
+  }).join("");
+  el.querySelectorAll("select").forEach(sel=>sel.onchange=()=>{
+    dataFiles[+sel.dataset.i].kindId=sel.value;suggestLotteryMonth();refreshMake();});
+  el.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{
+    dataFiles.splice(+b.dataset.del,1);renderData();suggestLotteryMonth();refreshMake();});
+}
+
+async function addFiles(fileList){
+  showErr("");
+  const errors=[];
+  for(const file of fileList){
+    if(!/\.(xlsx|xlsm)$/i.test(file.name)){errors.push(file.name+"：Excelファイルではありません。");continue;}
+    try{
+      const c=await classify(file);
+      if(c.type==="star"){
+        const sheetsByKey={};
+        for(const s of c.book.sheets){const k=sheetKey(s.name);if(k)sheetsByKey[k]=s;}
+        star={book:c.book,sheetsByKey};
+        const sched=c.book.sheets.find(s=>s.name==="日程変更用");
+        if(sched){
+          const y=getVal(c.book,sched,"A3"),m=getVal(c.book,sched,"C3");
+          /* 日程変更用には抽選分の1か月前が入っているので、画面の抽選分は翌月 */
+          if(typeof y==="number"&&typeof m==="number"&&!dataFiles.length){
+            const t=addMonths(y,m,1);
+            $("lotYear").value=t.y;$("lotMonth").value=t.m;renderTargets();
+          }
+        }
+        renderStar();
+      }else{
+        const {rows,period}=readDataRows(c);
+        dataFiles.push({file,rows,period,kindId:guessKind(file.name,rows)});
+        renderData();
+      }
+    }catch(e){errors.push(file.name+"："+e.message);}
+  }
+  if(errors.length)showErr(errors.join("\n"));
+  suggestLotteryMonth();refreshMake();
+}
+
+function bindDrop(dropId,inputId){
+  const drop=$(dropId),input=$(inputId);
+  drop.addEventListener("click",()=>input.click());
+  drop.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();input.click();}});
+  input.addEventListener("change",()=>{addFiles([...input.files]);input.value="";});
+}
+bindDrop("dropStar","fileStar");
+bindDrop("dropData","fileData");
+["dragenter","dragover"].forEach(ev=>document.addEventListener(ev,e=>{
+  e.preventDefault();document.body.classList.add("dragging");}));
+["dragleave","drop"].forEach(ev=>document.addEventListener(ev,e=>{
+  e.preventDefault();if(ev==="drop"||e.relatedTarget===null)document.body.classList.remove("dragging");}));
+document.addEventListener("drop",e=>{
+  const files=[...(e.dataTransfer?e.dataTransfer.files:[])];
+  if(files.length)addFiles(files);
+  else showErr("ファイルを受け取れませんでした。エクスプローラーからExcelファイルをドロップするか、タップして選択してください。");
+});
+document.addEventListener("paste",e=>{
+  const files=[...(e.clipboardData?e.clipboardData.files:[])];
+  if(files.length){e.preventDefault();addFiles(files);}
+});
+
+function facilityRows(book,sheet){
+  const map=cellMap(sheetDoc(book,sheet));
+  const rows={};
+  let maxRow=0;
+  for(const ref of map.keys()){const m=/^B(\d+)$/.exec(ref);if(m)maxRow=Math.max(maxRow,+m[1]);}
+  const known=new Set([...Object.values(CODE_LABELS).flat(),"創作活動室１","創作活動室２"].map(normLabel));
+  for(let r=1;r<=maxRow;r++){
+    const v=cellValue(book,map.get("B"+r));
+    if(typeof v!=="string")continue;
+    const label=normLabel(v);
+    if(!known.has(label))continue;
+    if(!rows[label])rows[label]={rows:[],display:v.trim()};
+    rows[label].rows.push(r);
+  }
+  return rows;
+}
+function labelsForRow(row){
+  if(row.code==="27"){
+    const g=row.faceName||"";
+    if(g.includes("全室")||row.faceCode==="01")return ["創作活動室１","創作活動室２"];
+    if(/[１1]/.test(g)||row.faceCode==="02")return ["創作活動室１"];
+    if(/[２2]/.test(g)||row.faceCode==="03")return ["創作活動室２"];
+    return ["創作活動室１","創作活動室２"];
+  }
+  return CODE_LABELS[row.code]||[];
+}
+function computeStars(facRows,data){
+  const stars=new Map(); let used=0; const skipped={};
+  const skip=k=>{skipped[k]=(skipped[k]||0)+1;};
+  for(const row of data.rows){
+    if(!row.date){skip("日付不明");continue;}
+    if(data.period&&(row.date.y!==data.period.y||row.date.m!==data.period.m)){skip("対象月以外");continue;}
+    const labels=labelsForRow(row).filter(l=>facRows[normLabel(l)]);
+    if(!labels.length){skip("室場コード"+(row.code||"?"));continue;}
+    if(row.start==null||row.end==null){skip("時刻不明");continue;}
+    const divs=DIVS.map(([s,e],i)=>(row.start<e&&row.end>s)?i:-1).filter(i=>i>=0);
+    if(!divs.length){skip("区分外の時刻");continue;}
+    used++;
+    for(const l of labels)for(const dv of divs)
+      stars.set(normLabel(l)+"|"+row.date.d+"|"+dv,{label:l,day:row.date.d,div:dv});
+  }
+  return {stars,used,skipped};
+}
+
+function setCell(doc,map,ref,value,sharedIndex){
+  let c=map.get(ref);
+  if(!c){
+    const m=/^([A-Z]+)(\d+)$/.exec(ref); const col=colI(m[1]),row=+m[2];
+    const sd=kid(doc.documentElement,"sheetData");
+    let rowEl=kids(sd,"row").find(r=>+r.getAttribute("r")===row);
+    if(!rowEl){
+      rowEl=doc.createElementNS(NS_MAIN,"row");rowEl.setAttribute("r",row);
+      const after=kids(sd,"row").find(r=>+r.getAttribute("r")>row);
+      sd.insertBefore(rowEl,after||null);
+    }
+    c=doc.createElementNS(NS_MAIN,"c");c.setAttribute("r",ref);
+    let style=null;
+    for(let cc=col;cc>=3&&style==null;cc--){const n=map.get(colL(cc)+row);if(n)style=n.getAttribute("s");}
+    if(style!=null)c.setAttribute("s",style);
+    const after=kids(rowEl,"c").find(x=>colI(/^([A-Z]+)/.exec(x.getAttribute("r"))[1])>col);
+    rowEl.insertBefore(c,after||null);
+    map.set(ref,c);
+  }
+  while(c.firstChild)c.removeChild(c.firstChild);
+  if(value==null){c.removeAttribute("t");return;}
+  if(sharedIndex!=null){
+    c.setAttribute("t","s");
+    const v=doc.createElementNS(NS_MAIN,"v");v.textContent=sharedIndex;c.appendChild(v);
+  }else{
+    c.removeAttribute("t");
+    const v=doc.createElementNS(NS_MAIN,"v");v.textContent=value;c.appendChild(v);
+  }
+}
+
+async function make(){
+  showErr("");$("msg").textContent="";$("dl").innerHTML="";$("previewSec").hidden=true;
+  const btn=$("make");btn.disabled=true;btn.textContent="作成中…";
+  try{
+    const book=star.book;
+    const entries=new Map(book.entries); const order=[...book.order];
+    let shared=[...book.shared]; let starIndex=shared.indexOf("*");
+    const sharedDoc=entries.has("xl/sharedStrings.xml")?parseXML(entries.get("xl/sharedStrings.xml")):null;
+    if(starIndex<0){
+      if(!sharedDoc)throw new Error("星取表ファイルの形式に対応できませんでした。");
+      const si=sharedDoc.createElementNS(NS_MAIN,"si");
+      const t=sharedDoc.createElementNS(NS_MAIN,"t");t.textContent="*";si.appendChild(t);
+      sharedDoc.documentElement.appendChild(si);
+      starIndex=shared.length;shared.push("*");
+      const uniq=sharedDoc.documentElement.getAttribute("uniqueCount");
+      if(uniq)sharedDoc.documentElement.setAttribute("uniqueCount",+uniq+1);
+    }
+    const lotY=+$("lotYear").value,lotM=+$("lotMonth").value;
+    const results=[]; const paintedKeys=new Set();
+
+    for(const data of dataFiles){
+      const kind=KINDS.find(k=>k.id===data.kindId);
+      if(!kind||!kind.sheets.length)continue;
+      for(const key of kind.sheets){
+        const sheet=star.sheetsByKey[key];
+        if(!sheet){results.push({title:key+"シート",note:"星取表ファイルにシートが見つかりませんでした。",warn:true});continue;}
+        const doc=parseXML(entries.get(sheet.path));
+        const map=cellMap(doc);
+        const facRows=facilityRows(book,sheet);
+        const {stars,used,skipped}=computeStars(facRows,data);
+        let cleared=0;
+        /* 既存＊を消す範囲（takaha指定、シート別）。[列始,列終,行始,行終]、C=3・AU=47・AX=50 */
+        const CLEAR_RANGES={
+          "①":[[3,47,8,17],[3,50,22,31]],   /* C8:AU17, C22:AX31 */
+          "②":[[3,47,8,17],[3,50,22,31]],   /* C8:AU17, C22:AX31 */
+          "③":[[3,47,8,9],[3,50,14,15]],    /* C8:AU9,  C14:AX15 */
+          "④":[[3,47,8,13],[3,50,18,23]],   /* C8:AU13, C18:AX23 */
+          "⑤":[[3,47,8,9],[3,50,14,15]],    /* C8:AU9,  C14:AX15 */
+          "⑥":[[3,47,8,23],[3,50,28,43]],   /* C8:AU23, C28:AX43 */
+          "⑦":[[3,47,8,21],[3,50,26,39]],   /* C8:AU21, C26:AX39 */
+        };
+        const clearRanges=CLEAR_RANGES[key]||[];
+        const inClearRange=(col,row)=>clearRanges.some(
+          ([c1,c2,r1,r2])=>col>=c1&&col<=c2&&row>=r1&&row<=r2);
+        for(const [ref,c] of map){
+          const m=/^([A-Z]+)(\d+)$/.exec(ref);if(!m)continue;
+          const col=colI(m[1]),row=+m[2];
+          if(inClearRange(col,row)&&cellValue(book,c)==="*"){setCell(doc,map,ref,null);cleared++;}
+        }
+        for(const s of stars.values()){
+          const rows=facRows[normLabel(s.label)].rows;
+          const row=s.day<=15?rows[0]:(rows[1]??rows[0]);
+          const col=3+((s.day<=15?s.day-1:s.day-16)*3)+s.div;
+          setCell(doc,map,colL(col)+row,"*",starIndex);
+        }
+        if(data.period){
+          /* R1の数式は「対象月の1か月前」の年を引くため、対象月が1月だと年がずれる。
+             題名（R1年・V1月）は対象月そのものを入れて画面表示と一致させる */
+          setCell(doc,map,"R1",data.period.y,null);
+          setCell(doc,map,"V1",data.period.m,null);
+        }
+        entries.set(sheet.path,serializeXML(doc));
+        paintedKeys.add(key);
+        results.push({title:sheet.name,period:data.period,used,stars,facRows,cleared,skipped,
+          fileName:data.file.name});
+      }
+    }
+    const sched=book.sheets.find(s=>s.name==="日程変更用");
+    if(sched&&lotY&&lotM){
+      /* 日程変更用の計算は「入力月＋月数＝対象月の1か月前」（上部の文もその形）。
+         画面の抽選分（例：2027年1月）から1か月引いて入れる（例：2026年12月） */
+      const t=addMonths(lotY,lotM,-1);
+      const doc=parseXML(entries.get(sched.path));const map=cellMap(doc);
+      setCell(doc,map,"A3",t.y,null);setCell(doc,map,"C3",t.m,null);
+      entries.set(sched.path,serializeXML(doc));
+    }
+    if($("clearPaste").checked){
+      const paste=book.sheets.find(s=>s.name==="貼付");
+      if(paste){
+        const doc=parseXML(entries.get(paste.path));
+        const sd=kid(doc.documentElement,"sheetData");
+        if(sd)while(sd.firstChild)sd.removeChild(sd.firstChild);
+        entries.set(paste.path,serializeXML(doc));
+      }
+    }
+    if(sharedDoc)entries.set("xl/sharedStrings.xml",serializeXML(sharedDoc));
+    const wbDoc=parseXML(entries.get("xl/workbook.xml"));
+    let calcPr=kid(wbDoc.documentElement,"calcPr");
+    if(!calcPr){calcPr=wbDoc.createElementNS(NS_MAIN,"calcPr");wbDoc.documentElement.appendChild(calcPr);}
+    calcPr.setAttribute("fullCalcOnLoad","1");
+    entries.set("xl/workbook.xml",serializeXML(wbDoc));
+    const removePart=(part,needle)=>{
+      if(!entries.has(part))return;
+      entries.delete(part);
+      const ri=order.indexOf(part);if(ri>=0)order.splice(ri,1);
+      if(entries.has("xl/_rels/workbook.xml.rels")){
+        const rd=parseXML(entries.get("xl/_rels/workbook.xml.rels"));
+        for(const r of desc(rd,"Relationship"))
+          if((r.getAttribute("Target")||"").includes(needle))r.parentNode.removeChild(r);
+        entries.set("xl/_rels/workbook.xml.rels",serializeXML(rd));
+      }
+      if(entries.has("[Content_Types].xml")){
+        const cd=parseXML(entries.get("[Content_Types].xml"));
+        for(const o of desc(cd,"Override"))
+          if((o.getAttribute("PartName")||"").includes(needle))o.parentNode.removeChild(o);
+        entries.set("[Content_Types].xml",serializeXML(cd));
+      }
+    };
+    removePart("xl/calcChain.xml","calcChain");
+    removePart("xl/vbaProject.bin","vbaProject");
+    if(entries.has("[Content_Types].xml")){
+      const cd=parseXML(entries.get("[Content_Types].xml"));
+      for(const o of desc(cd,"Override")){
+        if(o.getAttribute("PartName")==="/xl/workbook.xml")
+          o.setAttribute("ContentType","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml");
+      }
+      entries.set("[Content_Types].xml",serializeXML(cd));
+    }
+    const blob=await writeZip(order,entries);
+    const fname=`星取表（${lotY}年${lotM}月抽選分）.xlsx`;
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");
+    a.href=url;a.download=fname;a.className="dl";a.textContent="⬇ "+fname+" をダウンロード";
+    $("dl").appendChild(a);a.click();
+
+    const notPainted=["①","②","③","④","⑤","⑥","⑦"].filter(k=>star.sheetsByKey[k]&&!paintedKeys.has(k));
+    $("msg").textContent="作成しました。ダウンロードフォルダに「"+fname+"」が入ります。"+
+      (notPainted.length?`\nデータのなかったシート（${notPainted.join("・")}）はそのまま残しています。`:"");
+    renderPreview(results);
+  }catch(e){
+    showErr("作成できませんでした："+e.message);
+  }finally{
+    btn.disabled=false;btn.textContent="アスタリスクを塗って Excel を作成";refreshMake();
+  }
+}
+$("make").addEventListener("click",make);
+["lotYear","lotMonth"].forEach(id=>$(id).addEventListener("input",renderTargets));
+renderTargets();
+
+function renderPreview(results){
+  const sec=$("previewSec"),el=$("preview");
+  if(!results.length){sec.hidden=true;return;}
+  sec.hidden=false;
+  el.innerHTML=results.map(r=>{
+    if(r.warn)return `<div class="result"><h3>${esc(r.title)}</h3><p class="warn">${esc(r.note)}</p></div>`;
+    const labels=Object.keys(r.facRows).sort((a,b)=>r.facRows[a].rows[0]-r.facRows[b].rows[0]);
+    const days=r.period?new Date(r.period.y,r.period.m,0).getDate():31;
+    const starSet=new Set([...r.stars.values()].map(s=>normLabel(s.label)+"|"+s.day+"|"+s.div));
+    let grid=`<div class="grid" style="grid-template-columns:7.5em repeat(${days},1fr)">`;
+    grid+=`<div></div>`+Array.from({length:days},(_,i)=>`<div class="gh" style="justify-content:center">${i+1}</div>`).join("");
+    for(const lab of labels){
+      grid+=`<div class="gl">${esc(r.facRows[lab].display)}</div>`;
+      for(let d=1;d<=days;d++){
+        const dots=[0,1,2].map(dv=>`<span class="dot${starSet.has(lab+"|"+d+"|"+dv)?" on":""}"></span>`).join("");
+        grid+=`<div class="gc" title="${esc(r.facRows[lab].display)} ${d}日">${dots}</div>`;
+      }
+    }
+    grid+="</div>";
+    const skip=Object.entries(r.skipped).map(([k,v])=>`${k} ${v}件`).join("、");
+    return `<div class="result"><h3>${esc(r.title)}${r.period?`（${r.period.y}年${r.period.m}月分）`:""}</h3>
+      <div class="meta">${esc(r.fileName)} から ${r.used}件を反映、アスタリスク ${r.stars.size}か所（前にあった ${r.cleared}か所は消して塗り直し）${skip?`<br>塗らなかったもの：${esc(skip)}`:""}</div>
+      ${grid}</div>`;
+  }).join("");
+}
+</script>
+</body>
+</html>
